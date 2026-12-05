@@ -52,12 +52,14 @@ async function afterLogin(user){
   if(ON.role==='master')loadMembers();
 }
 function setupUI(){
-  const st=document.createElement('style');st.textContent='body.player #newNpc,body.player #exportData,body.player #importData,body.player #secrets,body.player #recordType{display:none!important}';document.head.appendChild(st);
+  const st=document.createElement('style');st.textContent='body.player #exportData,body.player #importData,body.player #secrets,body.player #recordType{display:none!important}';document.head.appendChild(st);
   const hs=$$('onlineStatus');const out=document.createElement('button');out.textContent='Sair';out.style.marginLeft='10px';
   out.onclick=async()=>{if(ON.role==='master'){stat('Salvando…');await push()}await sb.auth.signOut();wipe();location.reload()};hs.after(out);
   const rf=document.createElement('button');rf.textContent='Atualizar';rf.onclick=()=>{sessionStorage.removeItem('gm_synced');location.reload()};hs.after(rf);
   if(ON.role==='player'){document.querySelectorAll('nav button').forEach(b=>{if(!PLAYER_PAGES.includes(b.dataset.page))b.style.display='none'});
-    const f=$$('msgSender');if(f&&ON.name)f.value=ON.name;document.querySelector('nav button[data-page=personagens]').click()}
+    const f=$$('msgSender');if(f&&ON.name)f.value=ON.name;document.querySelector('nav button[data-page=personagens]').click();
+    const nb=$$('newNpc');nb.textContent='+ Criar meu personagem';nb.onclick=()=>{const name=prompt('Nome do seu personagem:');if(!name||!name.trim())return;
+      const c={id:'pc'+Date.now(),name:name.trim(),recordType:'player',ownerId:ON.user.id,age:'',race:'Humana',class:'',job:'',hp:'',mental:'',appearance:'',story:'',attributes:{},skills:{}};characters.push(c);persist();renderCards();openSheet(c.id)}}
   else{const g=$$('grupo');const p=document.createElement('div');p.className='panel';p.id='onlinePanel';g.prepend(p);renderPanel()}
 }
 /* ---------- painel do Mestre: convites e jogadores ---------- */
@@ -83,7 +85,8 @@ const recipientOf=r=>{if(r==='todos')return{visibility:'players'};if(r==='Mestre
 async function push(){
   if(busy||!ON.cid)return;busy=true;const cid=ON.cid,me=ON.user.id,M=ON.role==='master';
   try{
-    const mine=characters.filter(c=>M||c.ownerId===me);
+    let rmap={};if(M){const {data:rm}=await sb.from('characters').select('id,updated_at').eq('campaign_id',cid);(rm||[]).forEach(r=>rmap[r.id]=r.updated_at)}
+    const mine=characters.filter(c=>c.ownerId===me||(M&&!(c.ownerId&&c.ownerId!==me&&c.sbId&&rmap[c.sbId]>(c.syncedAt||''))));
     const crow=[],srow=[];
     for(const c of mine){c.sbId=c.sbId||uuid();const {secrets,sbId,ownerId,syncedAt,...pub}=c;pub.id=c.id;
       crow.push({id:sbId,campaign_id:cid,owner_id:M?(ownerId||me):me,record_type:c.recordType||'unclassified',name:c.name||'',public_data:pub,
@@ -113,7 +116,7 @@ async function pushMaps(){
 async function recon(){
   const del=async(t,q,keep)=>{const {data}=await q;const ids=(data||[]).map(r=>r.id).filter(i=>!keep.includes(i));if(ids.length)await sb.from(t).delete().in('id',ids)};
   await del('maps',sb.from('maps').select('id').eq('campaign_id',ON.cid),gm.maps.map(m=>m.sbId));
-  await del('characters',sb.from('characters').select('id').eq('campaign_id',ON.cid),characters.map(c=>c.sbId));
+  await del('characters',sb.from('characters').select('id').eq('campaign_id',ON.cid).eq('owner_id',ON.user.id),characters.map(c=>c.sbId));
   const keepC=[...gm.messages,...gm.documents].map(x=>x.sbId);
   await del('campaign_content',sb.from('campaign_content').select('id').eq('campaign_id',ON.cid).eq('owner_id',ON.user.id).in('kind',['message','document']),keepC)}
 /* ---------- recebimento ---------- */
@@ -125,7 +128,7 @@ async function pull(first){
     const sm=Object.fromEntries((sec.data||[]).map(s=>[s.character_id,s.secret_data?.secrets||'']));
     const rem=ch.data.map(r=>({...r.public_data,sbId:r.id,ownerId:r.owner_id,recordType:r.record_type,syncedAt:r.updated_at,...(M?{secrets:sm[r.id]||''}:{})}));
     let alerted=false;
-    if(M&&!first){for(const r of rem){const c=characters.find(x=>x.sbId===r.sbId);if(c&&c.ownerId&&c.ownerId!==ON.user.id&&r.syncedAt>(c.syncedAt||'')){Object.assign(c,r);alerted=true}}if(alerted){_persist();stat('Atualizações dos jogadores — toque em Atualizar')}}
+    if(M&&characters.length){for(const r of rem){const c=characters.find(x=>x.sbId===r.sbId);if(!c){if(r.ownerId!==ON.user.id){characters.push(r);alerted=true}}else if(c.ownerId&&c.ownerId!==ON.user.id&&r.syncedAt>(c.syncedAt||'')){Object.assign(c,r);alerted=true}}if(alerted){_persist();stat('Atualizações dos jogadores — toque em Atualizar')}}
     const co=await sb.from('campaign_content').select('id,owner_id,kind,content').eq('campaign_id',cid).in('kind',M?['message']:['message','document']);if(co.error)throw co.error;
     const msgs=co.data.filter(r=>r.kind==='message').map(r=>({...r.content,sbId:r.id,ownerId:r.owner_id}));
     if(M){if(first&&!characters.length){const st=await sb.from('campaign_content').select('content').eq('campaign_id',cid).eq('kind','master_state').limit(1);
@@ -141,7 +144,7 @@ async function pull(first){
         const u=a.data?await sb.storage.from('campaign-assets').createSignedUrl(a.data.object_name,3600):null;
         if(u?.data)maps.push({id:m.id,sbId:m.id,name:m.name,type:m.map_type,image:u.data.signedUrl,createdAt:m.created_at})}
       const docs=co.data.filter(r=>r.kind==='document').map(r=>({...r.content,sbId:r.id}));
-      const mineC=characters.filter(c=>c.ownerId===ON.user.id&&c.syncedAt>(rem.find(r=>r.sbId===c.sbId)?.syncedAt||''));
+      const mineC=characters.filter(c=>c.ownerId===ON.user.id&&(!c.sbId||c.syncedAt>(rem.find(r=>r.sbId===c.sbId)?.syncedAt||'')));
       const keep=mineC.map(c=>c.sbId),next=[...mineC,...rem.filter(r=>!keep.includes(r.sbId))];
       const oldKey=JSON.stringify(characters.map(c=>[c.sbId,c.syncedAt]));
       characters.splice(0,characters.length,...next);if(first&&oldKey!==JSON.stringify(characters.map(c=>[c.sbId,c.syncedAt])))ON.changed=true;
