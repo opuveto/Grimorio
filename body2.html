@@ -1,0 +1,55 @@
+<section id="locais" class="hidden">
+  <div class="panel">
+    <h2>Atlas de Hassens</h2>
+    <p class="muted">Cadastre vilas, cidades, tavernas, florestas, ruínas e outros pontos importantes. Este atlas é um catálogo textual, não um mapa geográfico desenhado.</p>
+    <div class="row">
+      <div class="field"><label>Nome do local</label><input id="placeName" placeholder="Ex.: Taverna do Javali"></div>
+      <div class="field"><label>Tipo</label><select id="placeType"><option>Vila</option><option>Cidade</option><option>Taverna</option><option>Floresta</option><option>Ruína</option><option>Masmorra</option><option>Outro</option></select></div>
+      <div class="field"><label>Região / localização</label><input id="placeRegion" placeholder="Ex.: Centro de Hassens"></div>
+    </div>
+    <div class="field"><label>Descrição, habitantes e segredos</label><textarea id="placeDescription" placeholder="O que o mestre precisa saber?"></textarea></div>
+    <button class="primary" id="addPlace">+ Registrar local</button>
+    <div id="placeList"></div>
+  </div>
+</section>
+
+
+<section id="npcs" class="hidden">
+ <div class="panel"><div class="section-head"><div><span class="eyebrow">ARQUIVO DO MESTRE</span><h2>Galeria de NPCs</h2><p class="muted">Somente registros classificados explicitamente como NPC aparecem aqui. Personagens antigos não são classificados automaticamente.</p></div><button class="primary" id="gmNewNpc">+ Criar NPC</button></div><div id="npcGallery" class="grid"></div></div>
+ <div class="panel"><h3>Personagens de jogadores</h3><div id="playerGallery" class="grid"></div></div>
+</section>
+<section id="mensagens" class="hidden">
+ <div class="panel"><span class="eyebrow">COMUNICAÇÃO DA CAMPANHA</span><h2>Caixa de mensagens</h2><p class="muted">Nesta versão, as mensagens ficam neste dispositivo. Privacidade entre contas só poderá ser garantida após ativar o servidor e as políticas de acesso.</p>
+ <div class="row"><div class="field"><label>Remetente</label><input id="msgSender" value="Mestre"></div><div class="field"><label>Destinatário</label><select id="msgRecipient"><option value="todos">Todos</option><option value="Mestre">Mestre</option></select></div></div>
+ <div class="field"><label>Mensagem</label><textarea id="msgBody" placeholder="Escreva uma mensagem para a campanha..."></textarea></div><div class="actions"><button class="primary" id="sendMessage">Enviar mensagem</button><button id="markMessagesRead">Marcar notificações como lidas</button></div><div id="messageList"></div></div>
+</section>
+<section id="encontros" class="hidden">
+ <div class="panel"><span class="eyebrow">MODO DE SESSÃO</span><h2>Gerenciador de encontros</h2><p class="muted">Controle manual de iniciativa e turnos. A ferramenta não calcula ações ou resultados de combate por conta própria.</p>
+ <div class="row"><div class="field"><label>Nome do encontro</label><input id="encName" placeholder="Ex.: Encontro na estrada"></div><div class="field"><label>Participante</label><input id="encParticipant" placeholder="Personagem, NPC ou criatura"></div><div class="field"><label>Iniciativa</label><input id="encInit" type="number" placeholder="Valor"></div><div class="field"><label>HP (opcional)</label><input id="encHp" placeholder="atual/máximo"></div></div><button class="primary" id="addEncounterParticipant">Adicionar participante</button><div class="actions"><button id="sortEncounter">Ordenar por iniciativa</button><button id="nextTurn">Próximo turno</button><button class="danger" id="clearEncounter">Encerrar encontro</button></div><div id="encounterBoard"></div><p id="turnStatus" class="muted"></p></div>
+</section>
+<section id="atlas" class="hidden">
+ <div class="panel"><span class="eyebrow">CARTOGRAFIA DE HASSENS</span><h2>Atlas & Criador de mapas</h2><p class="muted">Desenho livre com mouse ou toque, pincel, borracha, grade opcional e marcadores. O arquivo do mapa é salvo localmente neste navegador.</p>
+ <div class="row"><div class="field"><label>Nome do mapa</label><input id="mapName" placeholder="Nome do mapa"></div><div class="field"><label>Tipo</label><select id="mapType"><option>Mundial</option><option>Regional</option><option>Vilarejo</option><option>Exploração</option><option>Masmorra</option><option>Combate</option></select></div><div class="field"><label>Ferramenta</label><select id="mapTool"><option value="draw">Pincel</option><option value="erase">Borracha</option><option value="marker">Marcador</option></select></div><div class="field"><label>Cor</label><input id="mapColor" type="color" value="#344653"></div><div class="field"><label>Espessura</label><input id="mapWidth" type="range" min="1" max="32" value="4"></div></div>
+ <div class="actions"><button id="mapUndo">Desfazer</button><button id="mapGrid">Alternar grade</button><button id="mapSave" class="primary">Salvar mapa</button><button id="mapClear" class="danger">Limpar tela</button></div><canvas id="mapCanvas" width="1200" height="700" aria-label="Área de desenho do mapa"></canvas><div id="savedMaps" class="grid"></div></div>
+</section>
+<section id="tokens" class="hidden">
+ <div class="panel"><span class="eyebrow">BIBLIOTECA VISUAL</span><h2>Criador de tokens</h2><p class="muted">Crie tokens circulares a partir de imagens enviadas. Os tokens ficam disponíveis nesta biblioteca local; a integração persistente com mapas é etapa seguinte.</p>
+ <div class="row"><div class="field"><label>Nome</label><input id="tokenName" placeholder="Nome do token"></div><div class="field"><label>Categoria</label><select id="tokenCategory"><option>Personagem</option><option>NPC</option><option>Criatura</option><option>Objeto</option><option>Personalizado</option></select></div><div class="field"><label>Formato</label><select id="tokenShape"><option value="circle">Circular</option><option value="square">Quadrado</option></select></div><div class="field"><label>Borda</label><input id="tokenBorder" type="color" value="#A88952"></div></div><div class="field"><label>Imagem</label><input id="tokenImage" type="file" accept="image/*"></div><div class="actions"><button class="primary" id="createToken">Criar token</button></div><div id="tokenLibrary" class="grid"></div></div>
+</section>
+<section id="documentos" class="hidden">
+ <div class="panel"><span class="eyebrow">ARQUIVO DA CAMPANHA</span><h2>Documentos</h2><div class="row"><div class="field"><label>Título</label><input id="docTitle" placeholder="Carta, pista ou registro"></div><div class="field"><label>Categoria</label><select id="docCategory"><option>Carta</option><option>Livro</option><option>Pista</option><option>Registro</option><option>Imagem</option><option>Outro</option></select></div><div class="field"><label>Visibilidade</label><select id="docVisibility"><option value="master">Somente Mestre</option><option value="players">Liberado aos jogadores</option></select></div></div><div class="field"><label>Conteúdo / observações</label><textarea id="docBody"></textarea></div><button class="primary" id="addDocument">Guardar documento</button><div id="documentList"></div></div>
+</section>
+<section id="calendario" class="hidden">
+ <div class="panel"><span class="eyebrow">TEMPO DO MUNDO</span><h2>Calendário da campanha</h2><p class="muted">Não há calendário oficial configurado. Registre datas como texto até o Mestre definir dias, meses e estações.</p><div class="row"><div class="field"><label>Data do mundo</label><input id="calDate" placeholder="Data definida pelo Mestre"></div><div class="field"><label>Evento</label><input id="calTitle" placeholder="Nome do evento"></div></div><div class="field"><label>Descrição</label><textarea id="calBody"></textarea></div><button class="primary" id="addCalendarEvent">Registrar evento</button><div id="calendarList"></div></div>
+</section>
+<section id="grupo" class="hidden">
+ <div class="panel"><span class="eyebrow">PARTY DA CAMPANHA</span><h2>Grupo de jogadores</h2><p class="muted">A classificação de personagens antigos fica pendente até confirmação do Mestre.</p><div id="groupList" class="grid"></div><div class="panel"><h3>Registros ainda sem classificação</h3><div id="unclassifiedList"></div></div></div>
+</section>
+
+
+<section id="diariopessoal" class="hidden">
+ <div class="panel"><span class="eyebrow">CADERNO INDIVIDUAL</span><h2>Diário pessoal do jogador</h2><p class="muted">Entradas separadas por personagem neste dispositivo. A privacidade entre contas só será efetiva após a ativação do backend com RLS.</p><div class="row"><div class="field"><label>Personagem</label><select id="personalJournalOwner"></select></div><div class="field"><label>Data</label><input id="personalJournalDate" placeholder="Data no mundo"></div><div class="field"><label>Título</label><input id="personalJournalTitle" placeholder="Título da entrada"></div></div><div class="field"><label>Anotação</label><textarea id="personalJournalBody"></textarea></div><button class="primary" id="addPersonalJournal">Guardar entrada</button><div id="personalJournalList"></div></div>
+</section>
+
+</main>
+<footer>Salvamento automático neste navegador. Faça backups regularmente. Limpar os dados do navegador pode apagar as informações locais.</footer>
