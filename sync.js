@@ -79,7 +79,7 @@ function renderPanel(){const p=$$('onlinePanel');if(!p)return;
   $$('restoreCloud').onclick=()=>{if(confirm('Substituir os dados deste aparelho pelos da nuvem?')){wipe();localStorage.gm_uid=ON.user.id;location.reload()}}}
 const rerender=()=>['renderCards','gmRenderPeople','gmRenderMessages','gmRenderDocuments','gmRenderMaps'].forEach(f=>{try{window[f]()}catch(e){}});
 function applyState(s){const set=(k,v)=>localStorage.setItem(k,JSON.stringify(v));['creatures','objects','rituals','diary','quests','places'].forEach(k=>set('gm_'+k,s[k]||[]));localStorage.gm_session_notes=s.sessionNotes||'';set('gm6_calendar',s.calendar||[]);set('gm6_encounters',s.encounters||[]);set('gm6_tokens',s.tokens||[]);set('gm6_playerJournals',s.playerJournals||[])}
-async function stateId(){if(localStorage.gm_state_id)return;const {data}=await sb.from('campaign_content').select('id').eq('campaign_id',ON.cid).eq('kind','master_state').order('updated_at',{ascending:false}).limit(1);localStorage.gm_state_id=data?.[0]?.id||uuid()}
+async function stateId(){if(localStorage.gm_state_id)return;const {data}=await sb.from('campaign_content').select('id').eq('campaign_id',ON.cid).eq('kind','notification').eq('content->>_type','master_state').order('updated_at',{ascending:false}).limit(1);localStorage.gm_state_id=data?.[0]?.id||uuid()}
 /* ---------- envio ---------- */
 let busy=false,timer;const sched=()=>{if(!ON.cid)return;clearTimeout(timer);timer=setTimeout(push,2500)};
 const _persist=persist;persist=function(){const r=_persist.apply(this,arguments);sched();return r};
@@ -93,7 +93,7 @@ async function push(){
     const mine=characters.filter(c=>M?!(c.sbId&&rmap[c.sbId]>(c.syncedAt||'')):c.ownerId===me);
     const crow=[],srow=[];
     for(const c of mine){c.sbId=c.sbId||uuid();const {secrets,sbId,ownerId,syncedAt,...pub}=c;pub.id=c.id;
-      crow.push({id:sbId,campaign_id:cid,owner_id:M?(ownerId||me):me,record_type:c.recordType||'unclassified',name:c.name||'',public_data:pub,
+      crow.push({id:sbId,campaign_id:cid,owner_id:c.recordType==='player'?(M?(ownerId||me):me):null,record_type:c.recordType==='player'?'player':'npc',name:c.name||'',public_data:pub,
         is_released:c.recordType==='player',visible_to_party:c.recordType==='player'});
       if(M)srow.push({character_id:sbId,campaign_id:cid,secret_data:{secrets:secrets||''},updated_at:now()})}
     if(crow.length){const {data,error}=await sb.from('characters').upsert(crow).select('id,updated_at');if(error)throw error;
@@ -104,8 +104,8 @@ async function push(){
       rows.push({id:sbId,campaign_id:cid,owner_id:me,kind:'message',content:ct,...recipientOf(m.recipient)})}
     if(M){for(const d of gm.documents){d.sbId=d.sbId||uuid();const {sbId,...ct}=d;rows.push({id:sbId,campaign_id:cid,owner_id:me,kind:'document',visibility:d.visibility==='master'?'master':'players',content:ct})}
       await stateId();
-      rows.push({id:localStorage.gm_state_id,campaign_id:cid,owner_id:me,kind:'master_state',visibility:'master',
-        content:{creatures,objects,rituals,diary,quests,places,sessionNotes:$$('sessionNotes')?.value||'',calendar:gm.calendar,encounters:gm.encounters,tokens:gm.tokens,playerJournals:gm.playerJournals,activeEncounter:gm.activeEncounter}})}
+      rows.push({id:localStorage.gm_state_id,campaign_id:cid,owner_id:me,kind:'notification',visibility:'master',
+        content:{_type:'master_state',creatures,objects,rituals,diary,quests,places,sessionNotes:$$('sessionNotes')?.value||'',calendar:gm.calendar,encounters:gm.encounters,tokens:gm.tokens,playerJournals:gm.playerJournals,activeEncounter:gm.activeEncounter}})}
     if(rows.length){const {data,error}=await sb.from('campaign_content').upsert(rows).select('id,updated_at');if(error)throw error;know(rows.map(r=>r.id));const sr=(data||[]).find(r=>r.id===localStorage.gm_state_id);if(sr)localStorage.gm_state_at=sr.updated_at}
     if(M){await pushMaps();await recon()}
     stat((M?'Mestre':'Jogador')+' · sincronizado '+new Date().toLocaleTimeString());
@@ -120,7 +120,7 @@ async function pushMaps(){
 async function recon(){
   const del=async(t,q,keep)=>{const {data}=await q;const ids=(data||[]).map(r=>r.id).filter(i=>!keep.includes(i)&&KN.has(i));if(ids.length)await sb.from(t).delete().in('id',ids)};
   await del('maps',sb.from('maps').select('id').eq('campaign_id',ON.cid),gm.maps.map(m=>m.sbId));
-  await del('characters',sb.from('characters').select('id').eq('campaign_id',ON.cid).eq('owner_id',ON.user.id),characters.map(c=>c.sbId));
+  await del('characters',sb.from('characters').select('id').eq('campaign_id',ON.cid).or('owner_id.eq.'+ON.user.id+',owner_id.is.null'),characters.map(c=>c.sbId));
   const keepC=[...gm.messages,...gm.documents].map(x=>x.sbId);
   await del('campaign_content',sb.from('campaign_content').select('id').eq('campaign_id',ON.cid).eq('owner_id',ON.user.id).in('kind',['message','document']),keepC)}
 /* ---------- recebimento ---------- */
@@ -138,12 +138,12 @@ async function pull(first){
     const ch=await sb.from('characters').select('id,owner_id,record_type,public_data,updated_at').eq('campaign_id',cid);if(ch.error)throw ch.error;
     const sec=M?await sb.from('character_secrets').select('character_id,secret_data').eq('campaign_id',cid):{data:[]};
     const sm=Object.fromEntries((sec.data||[]).map(s=>[s.character_id,s.secret_data?.secrets||'']));
-    const rem=ch.data.map(r=>({...r.public_data,sbId:r.id,ownerId:r.owner_id,recordType:r.record_type,syncedAt:r.updated_at,...(M?{secrets:sm[r.id]||''}:{})}));
-    const co=await sb.from('campaign_content').select('id,owner_id,kind,content,updated_at').eq('campaign_id',cid).in('kind',M?['message','document','master_state']:['message','document']);if(co.error)throw co.error;
+    const rem=ch.data.map(r=>({...r.public_data,sbId:r.id,ownerId:r.owner_id,recordType:(r.public_data?.recordType==='unclassified'&&r.record_type==='npc')?'unclassified':r.record_type,syncedAt:r.updated_at,...(M?{secrets:sm[r.id]||''}:{})}));
+    const co=await sb.from('campaign_content').select('id,owner_id,kind,content,updated_at').eq('campaign_id',cid).in('kind',M?['message','document','notification']:['message','document']);if(co.error)throw co.error;
     const msgs=co.data.filter(r=>r.kind==='message').map(r=>({...r.content,sbId:r.id,ownerId:r.owner_id}));
     const docs=co.data.filter(r=>r.kind==='document').map(r=>({...r.content,sbId:r.id}));
     if(M){
-      const st=co.data.filter(r=>r.kind==='master_state').sort((x,y)=>x.updated_at<y.updated_at?1:-1)[0];if(st)localStorage.gm_state_id=st.id;
+      const st=co.data.filter(r=>r.kind==='notification'&&r.content?._type==='master_state').sort((x,y)=>x.updated_at<y.updated_at?1:-1)[0];if(st)localStorage.gm_state_id=st.id;
       if(first&&!characters.length){if(rem.length||st){const set=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
         set('gm_chars',rem);applyState(st?.content||{});set('gm6_documents',docs);set('gm6_messages',msgs);
         if(st)localStorage.gm_state_at=st.updated_at;know(rem.map(r=>r.sbId),docs.map(d=>d.sbId),msgs.map(m=>m.sbId));ON.changed=true}}
