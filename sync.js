@@ -2,6 +2,7 @@
 const SB_URL='https://zkpovbidirhrcjxfznnm.supabase.co',SB_KEY='sb_publishable_wJ_COFiCsb1bRXtFwFJaHA_iR_3tFkj';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 const ON={user:null,cid:null,role:null,name:'',members:[]};
+const KN=new Set(JSON.parse(localStorage.gm_known||'[]'));const know=(...a)=>{a.flat().forEach(i=>i&&KN.add(i));try{localStorage.gm_known=JSON.stringify([...KN])}catch(e){}};
 const $$=id=>document.getElementById(id),uuid=()=>crypto.randomUUID(),now=()=>new Date().toISOString();
 const PLAYER_PAGES=['personagens','regras','mensagens','atlas','documentos','grupo','diariopessoal'];
 const stat=t=>{const e=$$('onlineStatus');if(e)e.textContent=t};
@@ -76,6 +77,9 @@ function renderPanel(){const p=$$('onlinePanel');if(!p)return;
     const c=characters.find(x=>x.id===s.value);if(c){c.ownerId=o;c.recordType='player'}persist();renderPanel()});
   $$('syncNow').onclick=async()=>{stat('Sincronizando…');await push();stat('Sincronizado '+new Date().toLocaleTimeString())};
   $$('restoreCloud').onclick=()=>{if(confirm('Substituir os dados deste aparelho pelos da nuvem?')){wipe();localStorage.gm_uid=ON.user.id;location.reload()}}}
+const rerender=()=>['renderCards','gmRenderPeople','gmRenderMessages','gmRenderDocuments','gmRenderMaps'].forEach(f=>{try{window[f]()}catch(e){}});
+function applyState(s){const set=(k,v)=>localStorage.setItem(k,JSON.stringify(v));['creatures','objects','rituals','diary','quests','places'].forEach(k=>set('gm_'+k,s[k]||[]));localStorage.gm_session_notes=s.sessionNotes||'';set('gm6_calendar',s.calendar||[]);set('gm6_encounters',s.encounters||[]);set('gm6_tokens',s.tokens||[]);set('gm6_playerJournals',s.playerJournals||[])}
+async function stateId(){if(localStorage.gm_state_id)return;const {data}=await sb.from('campaign_content').select('id').eq('campaign_id',ON.cid).eq('kind','master_state').order('updated_at',{ascending:false}).limit(1);localStorage.gm_state_id=data?.[0]?.id||uuid()}
 /* ---------- envio ---------- */
 let busy=false,timer;const sched=()=>{if(!ON.cid)return;clearTimeout(timer);timer=setTimeout(push,2500)};
 const _persist=persist;persist=function(){const r=_persist.apply(this,arguments);sched();return r};
@@ -86,23 +90,23 @@ async function push(){
   if(busy||!ON.cid)return;busy=true;const cid=ON.cid,me=ON.user.id,M=ON.role==='master';
   try{
     let rmap={};if(M){const {data:rm}=await sb.from('characters').select('id,updated_at').eq('campaign_id',cid);(rm||[]).forEach(r=>rmap[r.id]=r.updated_at)}
-    const mine=characters.filter(c=>c.ownerId===me||(M&&!(c.ownerId&&c.ownerId!==me&&c.sbId&&rmap[c.sbId]>(c.syncedAt||''))));
+    const mine=characters.filter(c=>M?!(c.sbId&&rmap[c.sbId]>(c.syncedAt||'')):c.ownerId===me);
     const crow=[],srow=[];
     for(const c of mine){c.sbId=c.sbId||uuid();const {secrets,sbId,ownerId,syncedAt,...pub}=c;pub.id=c.id;
       crow.push({id:sbId,campaign_id:cid,owner_id:M?(ownerId||me):me,record_type:c.recordType||'unclassified',name:c.name||'',public_data:pub,
         is_released:c.recordType==='player',visible_to_party:c.recordType==='player'});
       if(M)srow.push({character_id:sbId,campaign_id:cid,secret_data:{secrets:secrets||''},updated_at:now()})}
     if(crow.length){const {data,error}=await sb.from('characters').upsert(crow).select('id,updated_at');if(error)throw error;
-      (data||[]).forEach(r=>{const c=characters.find(x=>x.sbId===r.id);if(c)c.syncedAt=r.updated_at})}
+      (data||[]).forEach(r=>{const c=characters.find(x=>x.sbId===r.id);if(c)c.syncedAt=r.updated_at;know(r.id)})}
     if(srow.length){const {error}=await sb.from('character_secrets').upsert(srow);if(error)throw error}
     const rows=[];
     for(const m of gm.messages){if(m.ownerId&&m.ownerId!==me)continue;m.sbId=m.sbId||uuid();m.ownerId=me;const {sbId,ownerId,...ct}=m;
       rows.push({id:sbId,campaign_id:cid,owner_id:me,kind:'message',content:ct,...recipientOf(m.recipient)})}
     if(M){for(const d of gm.documents){d.sbId=d.sbId||uuid();const {sbId,...ct}=d;rows.push({id:sbId,campaign_id:cid,owner_id:me,kind:'document',visibility:d.visibility==='master'?'master':'players',content:ct})}
-      localStorage.gm_state_id=localStorage.gm_state_id||uuid();
+      await stateId();
       rows.push({id:localStorage.gm_state_id,campaign_id:cid,owner_id:me,kind:'master_state',visibility:'master',
         content:{creatures,objects,rituals,diary,quests,places,sessionNotes:$$('sessionNotes')?.value||'',calendar:gm.calendar,encounters:gm.encounters,tokens:gm.tokens,playerJournals:gm.playerJournals,activeEncounter:gm.activeEncounter}})}
-    if(rows.length){const {error}=await sb.from('campaign_content').upsert(rows);if(error)throw error}
+    if(rows.length){const {data,error}=await sb.from('campaign_content').upsert(rows).select('id,updated_at');if(error)throw error;know(rows.map(r=>r.id));const sr=(data||[]).find(r=>r.id===localStorage.gm_state_id);if(sr)localStorage.gm_state_at=sr.updated_at}
     if(M){await pushMaps();await recon()}
     stat((M?'Mestre':'Jogador')+' · sincronizado '+new Date().toLocaleTimeString());
   }catch(e){console.error(e);stat('Erro ao sincronizar: '+(e.message||e))}finally{busy=false}}
@@ -111,15 +115,23 @@ async function pushMaps(){
     if(!m.assetId&&m.image&&m.image.startsWith('data:')){const id=uuid(),path=ON.cid+'/'+id+'.png';
       let r=await sb.from('campaign_assets').insert({id,campaign_id:ON.cid,owner_id:ON.user.id,bucket_id:'campaign-assets',object_name:path,visibility:'private',category:'map'});if(r.error)throw r.error;
       const blob=await (await fetch(m.image)).blob();r=await sb.storage.from('campaign-assets').upload(path,blob,{contentType:'image/png',upsert:true});if(r.error)throw r.error;m.assetId=id}
-    if(m.assetId){const {error}=await sb.from('maps').upsert({id:m.sbId,campaign_id:ON.cid,name:m.name,map_type:m.type||'',background_asset_id:m.assetId,published_to_players:!!m.published});if(error)throw error}}
+    if(m.assetId){const {error}=await sb.from('maps').upsert({id:m.sbId,campaign_id:ON.cid,name:m.name,map_type:m.type||'',background_asset_id:m.assetId,published_to_players:!!m.published});if(error)throw error;know(m.sbId)}}
   _gmSave.call(window)}
 async function recon(){
-  const del=async(t,q,keep)=>{const {data}=await q;const ids=(data||[]).map(r=>r.id).filter(i=>!keep.includes(i));if(ids.length)await sb.from(t).delete().in('id',ids)};
+  const del=async(t,q,keep)=>{const {data}=await q;const ids=(data||[]).map(r=>r.id).filter(i=>!keep.includes(i)&&KN.has(i));if(ids.length)await sb.from(t).delete().in('id',ids)};
   await del('maps',sb.from('maps').select('id').eq('campaign_id',ON.cid),gm.maps.map(m=>m.sbId));
   await del('characters',sb.from('characters').select('id').eq('campaign_id',ON.cid).eq('owner_id',ON.user.id),characters.map(c=>c.sbId));
   const keepC=[...gm.messages,...gm.documents].map(x=>x.sbId);
   await del('campaign_content',sb.from('campaign_content').select('id').eq('campaign_id',ON.cid).eq('owner_id',ON.user.id).in('kind',['message','document']),keepC)}
 /* ---------- recebimento ---------- */
+async function pullMapsM(){
+  const mp=await sb.from('maps').select('id,name,map_type,background_asset_id,published_to_players,created_at').eq('campaign_id',ON.cid);let ch=false;
+  for(const r of mp.data||[]){const m=gm.maps.find(x=>x.sbId===r.id);if(!m&&KN.has(r.id))continue;
+    if(m&&(!m.image||m.image.startsWith('data:')))continue;
+    const a=await sb.from('campaign_assets').select('object_name').eq('id',r.background_asset_id).maybeSingle();
+    const u=a.data?await sb.storage.from('campaign-assets').createSignedUrl(a.data.object_name,3600):null,url=u?.data?.signedUrl;if(!url)continue;
+    if(m)m.image=url;else{gm.maps.unshift({id:r.id,sbId:r.id,name:r.name,type:r.map_type,image:url,assetId:r.background_asset_id,published:r.published_to_players,createdAt:r.created_at});ch=true}}
+  know((mp.data||[]).map(r=>r.id));return ch}
 async function pull(first){
   const cid=ON.cid,M=ON.role==='master';ON.changed=false;
   try{
@@ -127,18 +139,25 @@ async function pull(first){
     const sec=M?await sb.from('character_secrets').select('character_id,secret_data').eq('campaign_id',cid):{data:[]};
     const sm=Object.fromEntries((sec.data||[]).map(s=>[s.character_id,s.secret_data?.secrets||'']));
     const rem=ch.data.map(r=>({...r.public_data,sbId:r.id,ownerId:r.owner_id,recordType:r.record_type,syncedAt:r.updated_at,...(M?{secrets:sm[r.id]||''}:{})}));
-    let alerted=false;
-    if(M&&characters.length){for(const r of rem){const c=characters.find(x=>x.sbId===r.sbId);if(!c){if(r.ownerId!==ON.user.id){characters.push(r);alerted=true}}else if(c.ownerId&&c.ownerId!==ON.user.id&&r.syncedAt>(c.syncedAt||'')){Object.assign(c,r);alerted=true}}if(alerted){_persist();stat('Atualizações dos jogadores — toque em Atualizar')}}
-    const co=await sb.from('campaign_content').select('id,owner_id,kind,content').eq('campaign_id',cid).in('kind',M?['message']:['message','document']);if(co.error)throw co.error;
+    const co=await sb.from('campaign_content').select('id,owner_id,kind,content,updated_at').eq('campaign_id',cid).in('kind',M?['message','document','master_state']:['message','document']);if(co.error)throw co.error;
     const msgs=co.data.filter(r=>r.kind==='message').map(r=>({...r.content,sbId:r.id,ownerId:r.owner_id}));
-    if(M){if(first&&!characters.length){const st=await sb.from('campaign_content').select('content').eq('campaign_id',cid).eq('kind','master_state').limit(1);
-        const ds=await sb.from('campaign_content').select('id,content').eq('campaign_id',cid).eq('kind','document');
-        if(rem.length||st.data?.length){const s=st.data?.[0]?.content||{};const set=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
-          set('gm_chars',rem);['creatures','objects','rituals','diary','quests','places'].forEach(k=>set('gm_'+k,s[k]||[]));localStorage.gm_session_notes=s.sessionNotes||'';
-          set('gm6_calendar',s.calendar||[]);set('gm6_encounters',s.encounters||[]);set('gm6_tokens',s.tokens||[]);set('gm6_playerJournals',s.playerJournals||[]);
-          set('gm6_documents',(ds.data||[]).map(r=>({...r.content,sbId:r.id})));set('gm6_messages',msgs);ON.changed=true}}
-      else{const mine=new Set(gm.messages.map(m=>m.sbId));const add=msgs.filter(m=>!mine.has(m.sbId)&&m.ownerId!==ON.user.id);
-        if(add.length){gm.messages.unshift(...add);_gmSave.call(window);gmRenderMessages();}}}
+    const docs=co.data.filter(r=>r.kind==='document').map(r=>({...r.content,sbId:r.id}));
+    if(M){
+      const st=co.data.filter(r=>r.kind==='master_state').sort((x,y)=>x.updated_at<y.updated_at?1:-1)[0];if(st)localStorage.gm_state_id=st.id;
+      if(first&&!characters.length){if(rem.length||st){const set=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+        set('gm_chars',rem);applyState(st?.content||{});set('gm6_documents',docs);set('gm6_messages',msgs);
+        if(st)localStorage.gm_state_at=st.updated_at;know(rem.map(r=>r.sbId),docs.map(d=>d.sbId),msgs.map(m=>m.sbId));ON.changed=true}}
+      else{let c2=false;
+        for(const r of rem){const c=characters.find(x=>x.sbId===r.sbId);
+          if(!c){if(!KN.has(r.sbId)){characters.push(r);c2=true}}else if(r.syncedAt>(c.syncedAt||'')){Object.assign(c,r);c2=true}}
+        know(rem.map(r=>r.sbId));
+        const hm=new Set(gm.messages.map(m=>m.sbId)),hd=new Set(gm.documents.map(d=>d.sbId));
+        const am=msgs.filter(m=>!hm.has(m.sbId)&&!KN.has(m.sbId)),ad=docs.filter(d=>!hd.has(d.sbId)&&!KN.has(d.sbId));
+        if(am.length){gm.messages.unshift(...am);c2=true}if(ad.length){gm.documents.push(...ad);c2=true}
+        know(msgs.map(m=>m.sbId),docs.map(d=>d.sbId));
+        if(await pullMapsM())c2=true;
+        if(first&&st&&st.updated_at>(localStorage.gm_state_at||'')){applyState(st.content||{});localStorage.gm_state_at=st.updated_at;c2=true}
+        if(c2){_persist();_gmSave.call(window);if(first)ON.changed=true;else{rerender();stat('Atualizado de outro aparelho')}}}}
     else{const mp=await sb.from('maps').select('id,name,map_type,background_asset_id,created_at').eq('campaign_id',cid);const maps=[];
       for(const m of mp.data||[]){const a=await sb.from('campaign_assets').select('object_name').eq('id',m.background_asset_id).maybeSingle();
         const u=a.data?await sb.storage.from('campaign-assets').createSignedUrl(a.data.object_name,3600):null;
@@ -150,7 +169,7 @@ async function pull(first){
       characters.splice(0,characters.length,...next);if(first&&oldKey!==JSON.stringify(characters.map(c=>[c.sbId,c.syncedAt])))ON.changed=true;
       gm.maps=maps;gm.documents=docs;const own=gm.messages.filter(m=>m.ownerId===ON.user.id||!m.ownerId);
       gm.messages=[...own,...msgs.filter(m=>!own.some(o=>o.sbId===m.sbId))];_persist();_gmSave.call(window);
-      if(!first){gmRenderMaps();gmRenderDocuments();gmRenderMessages();gmRenderPeople()}}
+      if(!first)rerender()}
   }catch(e){console.error(e);stat('Erro ao receber: '+(e.message||e))}}
 /* ---------- publicar mapa ---------- */
 const _rm=gmRenderMaps;gmRenderMaps=function(){_rm.apply(this,arguments);if(ON.role!=='master')return;
